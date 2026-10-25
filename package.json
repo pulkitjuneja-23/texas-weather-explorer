@@ -9,7 +9,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --no-warnings tests/cache-logic-test.mts && node --experimental-strip-types --no-warnings tests/encode-roundtrip-test.mts && node --experimental-strip-types --no-warnings tests/layout-test.mts && node --experimental-strip-types --no-warnings tests/test-coords.mts",
+    "test": "node --experimental-strip-types --no-warnings tests/cache-logic-test.mts && node --experimental-strip-types --no-warnings tests/encode-roundtrip-test.mts && node --experimental-strip-types --no-warnings tests/layout-test.mts && node --experimental-strip-types --no-warnings tests/test-coords.mts && node --experimental-strip-types --no-warnings tests/nasapower-rain-test.mts",
     "archive:refresh": "node --experimental-strip-types scripts/ingest-gridmet.mts --r2 --part current",
     "archive:rebuild": "node --experimental-strip-types scripts/ingest-gridmet.mts --r2"
   },
