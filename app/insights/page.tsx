@@ -282,11 +282,11 @@ function activity(a: Analytics, range: Range): { bars: Bucket[]; from: string; t
   return { bars, from: formatDate(days[0]), to: formatDate(days[days.length - 1]), unit: "week" };
 }
 
-export default async function InsightsPage({
-  searchParams,
-}: {
-  searchParams: { [k: string]: string | string[] | undefined };
+export default async function InsightsPage(props: {
+  // A promise since Next.js 15; Next.js 16 removed the synchronous form.
+  searchParams: Promise<{ [k: string]: string | string[] | undefined }>;
 }) {
+  const searchParams = await props.searchParams;
   const expected = process.env.INSIGHTS_KEY;
   const given = searchParams.key;
   if (!expected || !tokenMatches(typeof given === "string" ? given : undefined, expected)) {

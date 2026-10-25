@@ -27,10 +27,21 @@ export async function loadCredentials(): Promise<EeCredentials | null> {
   const path = process.env.GEE_KEY_FILE;
   if (!path) return null;
 
+  /*
+    THE IGNORE COMMENT KEEPS THE PRIVATE KEY OUT OF THE BUILD. A path built from
+    process.cwd() at run time cannot be resolved by the bundler, so Next.js 16
+    traced the WHOLE project into the server functions instead, and
+    earthengine-key.json and CLAUDE.md were found inside the /api/et and
+    /api/history bundles of a local build. Vercel builds from git, where neither
+    file exists, but a deploy from this laptop would have shipped the key. The
+    file is read at run time on a laptop only; it must never be bundled.
+  */
   try {
     const fs = await import("node:fs/promises");
     const nodePath = await import("node:path");
-    const resolved = nodePath.isAbsolute(path) ? path : nodePath.join(process.cwd(), path);
+    const resolved = nodePath.isAbsolute(path)
+      ? path
+      : nodePath.join(/*turbopackIgnore: true*/ process.cwd(), path);
     return JSON.parse(await fs.readFile(resolved, "utf8")) as EeCredentials;
   } catch {
     return null;

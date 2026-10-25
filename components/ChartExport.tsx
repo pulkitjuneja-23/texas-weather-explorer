@@ -19,7 +19,7 @@ import { trackOnce } from "@/lib/analytics/client";
 
 interface Props {
   /** The element wrapping the chart's <svg>. */
-  chartRef: React.RefObject<HTMLDivElement>;
+  chartRef: React.RefObject<HTMLDivElement | null>;
   /** Built at click time so it always reflects current state. */
   buildCsv: () => { csv: string; filename: string };
   buildFigure: () => { meta: FigureMeta; filename: string };

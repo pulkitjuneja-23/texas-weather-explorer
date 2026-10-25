@@ -14,6 +14,23 @@ const nextConfig = {
   reactStrictMode: true,
 
   /**
+   * Don't announce the framework. "X-Powered-By: Next.js" on every response
+   * lets anyone scanning for sites on an unpatched Next.js find this one for
+   * free. Hiding it is not protection on its own; staying patched is.
+   */
+  poweredByHeader: false,
+
+  /**
+   * Switch off the built-in image optimizer. The site never uses next/image,
+   * but the /_next/image endpoint was live anyway and resized any picture in
+   * public/ on request. That endpoint is where the October 2026 critical
+   * Next.js flaw was (remote code execution through a crafted SVG), so an
+   * unused copy of it is risk with no benefit. Images are served as the files
+   * themselves.
+   */
+  images: { unoptimized: true },
+
+  /**
    * Send the old address to the new one, keeping the old one alive.
    *
    * The original link has been shared with growers and sits in people's
