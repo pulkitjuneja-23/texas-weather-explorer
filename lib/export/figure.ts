@@ -115,12 +115,186 @@ export interface FigureOptions {
    * so the cost is file size only — not softness.
    */
   scale?: number;
+  /**
+   * Size of the title, legend and source line against the sizes they were
+   * designed at. Left out, it follows the chart's width (`screenTextScale`),
+   * which is what an as-on-screen export wants. A sized export passes it,
+   * because there the reader's chosen text size has already set the scale.
+   */
+  textScale?: number;
+  /**
+   * The finished image in pixels. Left out, it is whatever the chart and its
+   * caption measure. Given, the canvas is exactly this size, so a figure asked
+   * for at 3.5 x 3.5 inches is 3.5 x 3.5 inches, not a pixel or two either way.
+   */
+  size?: { width: number; height: number };
   /** Painted behind the chart — an SVG is transparent, and a dark-mode chart on
    *  transparency is unreadable in a white document. */
   background?: string;
   /** Text colour for the title block. */
   foreground?: string;
   muted?: string;
+}
+
+const FONT = `system-ui, -apple-system, "Segoe UI", sans-serif`;
+
+/**
+ * Type sizes and spacing for everything drawn around the plot.
+ *
+ * At a scale of 1 these are the sizes chosen against a browser-width chart: a
+ * 19 px title, a 13 px subtitle, and a 12 px legend and source line, beside
+ * the chart's own 11 px axis labels.
+ */
+function frameMetrics(ts: number) {
+  const px = (n: number) => Math.round(n * ts * 10) / 10;
+  return {
+    px,
+    padX: px(24),
+    titleFont: `600 ${px(19)}px ${FONT}`,
+    subFont: `${px(13)}px ${FONT}`,
+    smallFont: `${px(12)}px ${FONT}`,
+    titleLH: px(24),
+    subLH: px(17),
+    footLH: px(16),
+    legendLH: px(20),
+    swatch: Math.round(16 * ts),
+  };
+}
+
+/**
+ * TYPE SCALES WITH THE FIGURE, or a narrow one is mostly caption.
+ *
+ * The sizes above were chosen against a browser-width chart. Held fixed, they
+ * do not merely look large on a narrow chart — the title, subtitle and
+ * provenance line each wrap to two or three rows, and the block of text around
+ * the plot grew TALLER than the plot itself. The first single-column export
+ * measured 1200 x 1318: a portrait figure, for a request that was about
+ * fitting a column width.
+ *
+ * Shrinking with the width keeps the proportions a reader expects. The floor
+ * matters as much as the ratio: at 300 dpi a 12 px face prints at about 9 pt
+ * and an 8.2 px face at about 6 pt, which is the smallest most journals
+ * accept, so the scale is not allowed below 0.68.
+ *
+ * This applies to the as-on-screen export only. A sized export takes its type
+ * size from the reader instead.
+ */
+export function screenTextScale(plotWidth: number): number {
+  return Math.max(0.68, Math.min(1, plotWidth / 700));
+}
+
+/** The margin either side of the plot, which depends only on the text scale. */
+export function framePadX(textScale: number): number {
+  return frameMetrics(textScale).padX;
+}
+
+interface Frame {
+  m: ReturnType<typeof frameMetrics>;
+  titleLines: string[];
+  subLines: string[];
+  footerLines: string[];
+  legendRows: LegendItem[][];
+  padTop: number;
+  padBottom: number;
+}
+
+/**
+ * EVERYTHING AROUND THE PLOT IS MEASURED AND WRAPPED, NOT PLACED AT FIXED
+ * HEIGHTS.
+ *
+ * This used to assume a chart roughly as wide as a browser window, so the
+ * title, the provenance line and the legend were each drawn as one unwrapped
+ * row at a fixed y. Once a reader can ask for a 3.5-inch single-column figure
+ * — which is the whole point of the size control — every one of those runs
+ * off the edge, and `fillText` clips silently rather than failing. A figure
+ * that loses its own source line is exactly the outcome this provenance block
+ * exists to prevent.
+ *
+ * So the text is wrapped to the plot width first and the heights are derived
+ * from how many lines that produced. The same function serves the drawing and
+ * `measureFrame`, so a size worked out in advance cannot disagree with the
+ * figure that is then drawn.
+ */
+function layoutFrame(
+  ctx: CanvasRenderingContext2D,
+  meta: FigureMeta,
+  w: number,
+  ts: number
+): Frame {
+  const m = frameMetrics(ts);
+
+  /** Greedy word wrap. Returns at least one line for a non-empty string. */
+  const wrap = (text: string, maxWidth: number): string[] => {
+    if (!text) return [];
+    const words = text.split(/\s+/);
+    const lines: string[] = [];
+    let line = "";
+    for (const word of words) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(next).width > maxWidth) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = next;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  };
+
+  ctx.font = m.titleFont;
+  const titleLines = meta.title ? wrap(meta.title, w) : [];
+  ctx.font = m.subFont;
+  const subLines = meta.subtitle ? wrap(meta.subtitle, w) : [];
+  ctx.font = m.smallFont;
+  const footerLines = meta.footer ? wrap(meta.footer, w) : [];
+
+  const legendRows: LegendItem[][] = [];
+  if (meta.legend?.length) {
+    let row: LegendItem[] = [];
+    let x = 0;
+    for (const item of meta.legend) {
+      const itemW = m.swatch + 6 * ts + ctx.measureText(item.label).width + 18 * ts;
+      if (row.length && x + itemW > w) {
+        legendRows.push(row);
+        row = [];
+        x = 0;
+      }
+      row.push(item);
+      x += itemW;
+    }
+    if (row.length) legendRows.push(row);
+  }
+
+  const padTop = titleLines.length
+    ? m.px(10) + titleLines.length * m.titleLH + subLines.length * m.subLH + m.px(8)
+    : m.px(16);
+  const legendH = legendRows.length ? legendRows.length * m.legendLH + m.px(6) : 0;
+  const padBottom =
+    legendH + (footerLines.length ? footerLines.length * m.footLH + m.px(14) : m.px(16));
+
+  return { m, titleLines, subLines, footerLines, legendRows, padTop, padBottom };
+}
+
+/**
+ * How much room the title, legend and source line need around a plot of this
+ * width.
+ *
+ * This is what lets a sized export come out at exactly the height asked for:
+ * the caption is measured first and the chart is given whatever height is
+ * LEFT. Before this existed the requested height set the plot, and the
+ * finished image came out taller than asked by however much the caption
+ * happened to wrap to.
+ */
+export function measureFrame(
+  meta: FigureMeta,
+  plotWidth: number,
+  textScale: number
+): { padX: number; padTop: number; padBottom: number } {
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) throw new Error("This browser would not provide a drawing canvas.");
+  const f = layoutFrame(ctx, meta, plotWidth, textScale);
+  return { padX: f.m.padX, padTop: f.padTop, padBottom: f.padBottom };
 }
 
 /**
@@ -180,124 +354,38 @@ export async function svgToPngBlob(
       img.src = svgUrl;
     });
 
-    /*
-      EVERYTHING AROUND THE PLOT IS MEASURED AND WRAPPED, NOT PLACED AT FIXED
-      HEIGHTS.
-
-      This used to assume a chart roughly as wide as a browser window, so the
-      title, the provenance line and the legend were each drawn as one
-      unwrapped row at a fixed y. Once a reader can ask for a 3.5-inch
-      single-column figure — which is the whole point of the size control —
-      every one of those runs off the edge, and `fillText` clips silently
-      rather than failing. A figure that loses its own source line is exactly
-      the outcome this provenance block exists to prevent.
-
-      So the text is wrapped to the plot width first, the heights are derived
-      from how many lines that produced, and the canvas is sized last.
-    */
-    const padX = 24;
-    const font = `system-ui, -apple-system, "Segoe UI", sans-serif`;
-
-    /*
-      TYPE SCALES WITH THE FIGURE, or a narrow one is mostly caption.
-
-      The sizes below were chosen against a browser-width chart. Held fixed,
-      they do not merely look large on a 3.5-inch single-column figure — the
-      title, subtitle and provenance line each wrap to two or three rows, and
-      the block of text around the plot grew TALLER than the plot itself. The
-      first single-column export measured 1200 x 1318: a portrait figure, for a
-      request that was about fitting a column width.
-
-      Shrinking with the width keeps the proportions a reader expects. The
-      floor matters as much as the ratio: at 300 dpi a 12 px face prints at
-      about 9 pt and a 8.2 px face at about 6 pt, which is the smallest most
-      journals accept, so the scale is not allowed below 0.68.
-    */
-    const ts = Math.max(0.68, Math.min(1, w / 700));
-    const px = (n: number) => Math.round(n * ts * 10) / 10;
-
+    const ts = opts.textScale ?? screenTextScale(w);
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("This browser would not provide a drawing canvas.");
 
-    /** Greedy word wrap. Returns at least one line for a non-empty string. */
-    const wrap = (text: string, maxWidth: number): string[] => {
-      if (!text) return [];
-      const words = text.split(/\s+/);
-      const lines: string[] = [];
-      let line = "";
-      for (const word of words) {
-        const next = line ? `${line} ${word}` : word;
-        if (line && ctx.measureText(next).width > maxWidth) {
-          lines.push(line);
-          line = word;
-        } else {
-          line = next;
-        }
-      }
-      if (line) lines.push(line);
-      return lines;
-    };
+    // Measured before the canvas is sized: sizing it resets the context.
+    const f = layoutFrame(ctx, meta, w, ts);
+    const { m } = f;
+    const padX = m.padX;
+    const { padTop } = f;
 
-    // --- measure (before the canvas is sized; sizing it resets the context) ---
-    ctx.font = `600 ${px(19)}px ${font}`;
-    const titleLines = meta.title ? wrap(meta.title, w) : [];
-    ctx.font = `${px(13)}px ${font}`;
-    const subLines = meta.subtitle ? wrap(meta.subtitle, w) : [];
-    ctx.font = `${px(12)}px ${font}`;
-    const footerLines = meta.footer ? wrap(meta.footer, w) : [];
-
-    const SWATCH = Math.round(16 * ts);
-    const legendRows: LegendItem[][] = [];
-    if (meta.legend?.length) {
-      let row: LegendItem[] = [];
-      let x = 0;
-      for (const item of meta.legend) {
-        const itemW = SWATCH + 6 * ts + ctx.measureText(item.label).width + 18 * ts;
-        if (row.length && x + itemW > w) {
-          legendRows.push(row);
-          row = [];
-          x = 0;
-        }
-        row.push(item);
-        x += itemW;
-      }
-      if (row.length) legendRows.push(row);
-    }
-
-    const TITLE_LH = px(24);
-    const SUB_LH = px(17);
-    const FOOT_LH = px(16);
-    const LEGEND_LH = px(20);
-
-    const padTop = titleLines.length
-      ? px(10) + titleLines.length * TITLE_LH + subLines.length * SUB_LH + px(8)
-      : px(16);
-    const legendH = legendRows.length ? legendRows.length * LEGEND_LH + px(6) : 0;
-    const padBottom =
-      legendH + (footerLines.length ? footerLines.length * FOOT_LH + px(14) : px(16));
-
-    canvas.width = (w + padX * 2) * scale;
-    canvas.height = (h + padTop + padBottom) * scale;
+    canvas.width = opts.size?.width ?? Math.round((w + padX * 2) * scale);
+    canvas.height = opts.size?.height ?? Math.round((h + padTop + f.padBottom) * scale);
 
     // --- draw ---
     ctx.scale(scale, scale);
     ctx.fillStyle = background;
-    ctx.fillRect(0, 0, w + padX * 2, h + padTop + padBottom);
+    ctx.fillRect(0, 0, canvas.width / scale, canvas.height / scale);
 
     ctx.textBaseline = "alphabetic";
-    let y = px(10);
-    if (titleLines.length) {
+    let y = m.px(10);
+    if (f.titleLines.length) {
       ctx.fillStyle = foreground;
-      ctx.font = `600 ${px(19)}px ${font}`;
-      for (const line of titleLines) {
-        y += TITLE_LH;
+      ctx.font = m.titleFont;
+      for (const line of f.titleLines) {
+        y += m.titleLH;
         ctx.fillText(line, padX, y);
       }
       ctx.fillStyle = muted;
-      ctx.font = `${px(13)}px ${font}`;
-      for (const line of subLines) {
-        y += SUB_LH;
+      ctx.font = m.subFont;
+      for (const line of f.subLines) {
+        y += m.subLH;
         ctx.fillText(line, padX, y);
       }
     }
@@ -305,50 +393,59 @@ export async function svgToPngBlob(
     ctx.drawImage(img, padX, padTop, w, h);
 
     let below = h + padTop;
-    if (legendRows.length) {
-      ctx.font = `${px(12)}px ${font}`;
+    if (f.legendRows.length) {
+      ctx.font = m.smallFont;
       ctx.textBaseline = "middle";
-      for (const row of legendRows) {
-        const rowY = below + LEGEND_LH / 2 + 3 * ts;
+      for (const row of f.legendRows) {
+        const rowY = below + m.legendLH / 2 + 3 * ts;
         let x = padX;
         for (const item of row) {
           if (item.kind === "band") {
             ctx.fillStyle = item.varName;
-            ctx.fillRect(x, rowY - 5 * ts, SWATCH, 10 * ts);
+            ctx.fillRect(x, rowY - 5 * ts, m.swatch, 10 * ts);
           } else {
             ctx.strokeStyle = item.varName;
             ctx.lineWidth = 2.5 * ts;
             ctx.setLineDash(item.kind === "dash" ? [4 * ts, 3 * ts] : []);
             ctx.beginPath();
             ctx.moveTo(x, rowY);
-            ctx.lineTo(x + SWATCH, rowY);
+            ctx.lineTo(x + m.swatch, rowY);
             ctx.stroke();
             ctx.setLineDash([]);
           }
-          x += SWATCH + 6 * ts;
+          x += m.swatch + 6 * ts;
           ctx.fillStyle = muted;
           ctx.fillText(item.label, x, rowY);
           x += ctx.measureText(item.label).width + 18 * ts;
         }
-        below += LEGEND_LH;
+        below += m.legendLH;
       }
-      below += px(6);
+      below += m.px(6);
       ctx.textBaseline = "alphabetic";
     }
 
-    if (footerLines.length) {
+    if (f.footerLines.length) {
       ctx.fillStyle = muted;
-      ctx.font = `${px(12)}px ${font}`;
+      ctx.font = m.smallFont;
       let fy = below + 4 * ts;
-      for (const line of footerLines) {
-        fy += FOOT_LH;
+      for (const line of f.footerLines) {
+        fy += m.footLH;
         ctx.fillText(line, padX, fy);
       }
     }
 
     return await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error("The image could not be encoded."))),
+        (b) =>
+          b
+            ? resolve(b)
+            : // What a browser does when the canvas is past its limit: no
+              // exception, just no image.
+              reject(
+                new Error(
+                  "This browser could not make an image that large. Try a lower resolution or a smaller size."
+                )
+              ),
         "image/png"
       )
     );
@@ -368,7 +465,7 @@ export async function downloadChartPng(
   container: HTMLElement,
   filename: string,
   meta: FigureMeta,
-  scale = 4
+  opts: { dpi: number } & Pick<FigureOptions, "scale" | "textScale" | "size">
 ): Promise<void> {
   const svg = container.querySelector("svg");
   if (!svg) throw new Error("No chart was found to export.");
@@ -396,11 +493,72 @@ export async function downloadChartPng(
   };
 
   const blob = await svgToPngBlob(svg as SVGSVGElement, resolved, {
-    scale,
+    scale: opts.scale,
+    textScale: opts.textScale,
+    size: opts.size,
     background: read("--surface", "#ffffff"),
     foreground: read("--text-primary", "#111111"),
     muted: read("--text-muted", "#666666"),
   });
 
-  downloadBlob(blob, filename);
+  downloadBlob(await withResolution(blob, opts.dpi), filename);
+}
+
+let crcTable: Uint32Array | null = null;
+
+/** CRC-32 as PNG defines it, over a chunk's type and data. */
+function crc32(bytes: Uint8Array): number {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+  }
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = crcTable[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/**
+ * Write the resolution into the PNG, so the figure arrives at its size.
+ *
+ * A browser's PNG carries pixels and nothing else, and Word and PowerPoint
+ * then assume 96 dpi: a 3.5-inch figure made at 600 dpi is 2,100 pixels wide
+ * and lands on the page as a 22-inch picture squeezed to the margins. The
+ * reader shrinks it by hand and never knows whether they got back to 3.5
+ * inches — or to 8 pt type. A pHYs chunk records the dots per inch, and with
+ * it the physical size, so the figure is placed at exactly what was asked for.
+ *
+ * Inserted straight after IHDR, which the format requires to come first, and
+ * any pHYs the browser did write is dropped so the file never carries two.
+ * Anything that does not look like a PNG is handed back untouched.
+ */
+export async function withResolution(png: Blob, dpi: number): Promise<Blob> {
+  const src = new Uint8Array(await png.arrayBuffer());
+  const view = new DataView(src.buffer, src.byteOffset, src.byteLength);
+  const typeAt = (at: number) =>
+    String.fromCharCode(src[at + 4], src[at + 5], src[at + 6], src[at + 7]);
+  // 8-byte signature, then IHDR: 4 length + 4 type + 13 data + 4 CRC.
+  const IHDR_END = 33;
+  if (src.length < IHDR_END || typeAt(8) !== "IHDR") return png;
+
+  const perMetre = Math.round(dpi / 0.0254);
+  const phys = new Uint8Array(21);
+  const pv = new DataView(phys.buffer);
+  pv.setUint32(0, 9);
+  phys.set([0x70, 0x48, 0x59, 0x73], 4); // "pHYs"
+  pv.setUint32(8, perMetre);
+  pv.setUint32(12, perMetre);
+  phys[16] = 1; // unit: the metre
+  pv.setUint32(17, crc32(phys.subarray(4, 17)));
+
+  const parts: Uint8Array[] = [src.subarray(0, IHDR_END), phys];
+  for (let at = IHDR_END; at + 12 <= src.length; ) {
+    const end = at + 12 + view.getUint32(at);
+    if (typeAt(at) !== "pHYs") parts.push(src.subarray(at, end));
+    at = end;
+  }
+  return new Blob(parts, { type: "image/png" });
 }

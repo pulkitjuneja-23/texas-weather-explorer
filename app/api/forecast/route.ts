@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { fetchNWSForecast } from "@/lib/sources/nws";
-import { fetchExtendedForecast } from "@/lib/sources/openmeteo";
+import { fetchExtendedBlend } from "@/lib/sources/forecastBlend";
 import { fetchAllOutlooks } from "@/lib/sources/cpc";
 import { validateLatLon, snapToStep } from "@/lib/geo";
 import { requireTexas, tooMany, rejection, DEGRADED_CACHE } from "@/lib/api/guard";
@@ -15,7 +15,9 @@ export const revalidate = 3600;
  * Three tiers, deliberately kept separate rather than merged into one line:
  *
  *   1-7 days    NWS/NOAA gridpoint forecast. The authoritative one.
- *   8-16 days   Open-Meteo GFS/ECMWF blend. Useful for direction, not detail.
+ *   8-16 days   NOAA's National Blend of Models to day 11, then the average of
+ *               the US, Canadian and European ensembles (lib/sources/
+ *               forecastBlend.ts; was a single GFS run until 2026-12-01).
  *   3-4 weeks   CPC probabilistic tercile outlooks, resolved to THIS point by
  *               point-in-polygon on the published contours.
  *
@@ -50,7 +52,7 @@ async function handle(req: Request): Promise<Response> {
     const at = `${lat},${lon}`;
     const [nws, extended, outlooks] = await Promise.allSettled([
       shared(`nws:${at}`, () => fetchNWSForecast(lat, lon)),
-      shared(`om:${at}`, () => fetchExtendedForecast(lat, lon, 16)),
+      shared(`blend:${at}`, () => fetchExtendedBlend(lat, lon)),
       shared(`cpc:${at}`, () => fetchAllOutlooks(lat, lon)),
     ]);
 
@@ -66,9 +68,9 @@ async function handle(req: Request): Promise<Response> {
             error: nws.status === "rejected" ? String(nws.reason?.message ?? nws.reason) : null,
           },
           extended: {
-            label: "Days 8-16 · GFS/ECMWF blend",
+            label: "Days 8-16 · NOAA blend, then US + Canadian + European models",
             confidence: "moderate",
-            provider: "Open-Meteo seamless blend",
+            provider: "NOAA National Blend of Models and the GEFS, GEPS and ECMWF ensembles, via Open-Meteo",
             data: extended.status === "fulfilled" ? extended.value : null,
             error:
               extended.status === "rejected"

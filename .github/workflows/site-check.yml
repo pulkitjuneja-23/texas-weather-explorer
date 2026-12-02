@@ -16,7 +16,9 @@
 # It can only alert. A red run here means a person should look — see
 # scripts/check-live-site.mts for where.
 #
-# No secrets: it reads the public website like any visitor.
+# It reads the public website like any visitor. The one optional secret,
+# ESRI_KEY, is the map's Esri browser key (public in the page anyway); with
+# the variable ESRI_KEY_EXPIRES it reminds before the key lapses each year.
 
 name: Check website data
 
@@ -47,3 +49,6 @@ jobs:
 
       - name: Check the live site's numbers
         run: node --experimental-strip-types scripts/check-live-site.mts
+        env:
+          ESRI_KEY: ${{ secrets.ESRI_KEY }}
+          ESRI_KEY_EXPIRES: ${{ vars.ESRI_KEY_EXPIRES }}

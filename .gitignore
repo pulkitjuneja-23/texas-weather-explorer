@@ -36,3 +36,7 @@ next-env.d.ts
 # Local working notes for the coding assistant; not part of the product.
 CLAUDE.md
 .claude/
+
+# Reference material from another project, used to build the forecast charts
+# and map layers here. It describes that project and is never published.
+Rain_temp_layfile/

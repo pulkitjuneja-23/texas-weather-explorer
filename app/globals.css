@@ -897,28 +897,6 @@ button:disabled {
   min-width: 0;
 }
 
-/*
-  A select living inside a segmented control, as the right-hand half of the
-  Figure button. Styled to read as part of the group rather than as a control
-  parked next to it — the size it holds only means anything when Figure is
-  pressed.
-*/
-.seg-select {
-  border: 0;
-  border-left: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-  padding: 7px 8px;
-  min-height: 0;
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  max-width: 11em;
-}
-
-.seg-select:disabled {
-  opacity: 0.55;
-}
-
 /* The date window beside the season chart's view selector. */
 .chart-range {
   display: inline-flex;
@@ -1827,10 +1805,95 @@ tbody tr:last-child td {
 */
 .export-field {
   flex: 0 0 auto;
+  position: relative;
 }
 
 .export-field .seg button {
   min-width: 54px;
+}
+
+/*
+  The figure settings open under the Figure button and carry their own
+  Download button, so the settings and the button that applies them are one
+  box. Right-aligned because the export field sits at the end of its row.
+*/
+.fig-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 800;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  padding: 12px;
+}
+
+.fig-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+
+.fig-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.fig-grid .fig-wide {
+  grid-column: 1 / -1;
+}
+
+.fig-grid select,
+.fig-grid input {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 400;
+  color: var(--text-primary);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.fig-grid input:disabled,
+.fig-grid select:disabled {
+  opacity: 0.55;
+}
+
+.fig-info {
+  margin: 10px 0 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.fig-info.warn {
+  color: var(--div-warm);
+}
+
+.fig-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.fig-go,
+.fig-go:hover:not(:disabled) {
+  background: var(--series-1);
+  border-color: var(--series-1);
+  color: #fff;
 }
 
 @media (max-width: 700px) {
@@ -1838,6 +1901,24 @@ tbody tr:last-child td {
      line rather than splitting across two. */
   .export-field {
     margin-left: 0;
+  }
+
+  /*
+    A bottom sheet on a phone. Anchored to the button it would hang off
+    whichever edge the button sits nearest once the row wraps, the same fault
+    the source menu once had.
+  */
+  .fig-panel {
+    position: fixed;
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    max-width: none;
+    max-height: 80vh;
+    overflow-y: auto;
+    z-index: 1300;
   }
 }
 
@@ -1980,6 +2061,8 @@ tbody tr:last-child td {
      can ever compete with page chrome. Belt and braces alongside the header. */
   isolation: isolate;
   z-index: 0;
+  /* The Layers button and colour key sit inside the map, absolutely placed. */
+  position: relative;
 }
 
 .leaflet-container {
@@ -1987,6 +2070,171 @@ tbody tr:last-child td {
   width: 100%;
   background: var(--band-outer);
   font-family: inherit;
+}
+
+/* ---------- map layers: the button, its card, and the colour key ---------- */
+
+/*
+ * Inside the map's own stacking context (isolation above), so z-index 1100
+ * clears Leaflet's controls (800-1000) without ever reaching page chrome.
+ */
+.map-layers {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  /* Above the colour key, so the open card is never underneath it. */
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.ml-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+}
+
+.ml-panel {
+  /* Small on purpose (user, 2026-12-01): the card used to cover the map. */
+  width: 176px;
+  padding: 8px 10px 10px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ml-label {
+  font-size: 0.68rem;
+  font-weight: 650;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* The three backgrounds stacked vertically, one per line. */
+.ml-bases {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
+.ml-bases button {
+  text-align: left;
+  padding: 4px 8px;
+  font-size: 0.8rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+}
+
+.ml-bases button.on {
+  background: color-mix(in srgb, var(--series-1) 14%, transparent);
+  border-color: color-mix(in srgb, var(--series-1) 45%, transparent);
+  font-weight: 600;
+}
+
+.ml-panel select {
+  width: 100%;
+  font-size: 0.8rem;
+}
+
+/*
+ * The colour key, bottom-left (user, 2026-12-01). Its `bottom` is set from
+ * the credit line's measured height, so it always sits just above it.
+ */
+.map-legend {
+  position: absolute;
+  left: 8px;
+  z-index: 1100;
+  width: 210px;
+  max-width: calc(100% - 16px);
+  padding: 6px 9px 4px;
+  background: color-mix(in srgb, var(--surface-raised) 94%, transparent);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+  font-size: 0.7rem;
+  line-height: 1.3;
+}
+
+.map-legend.min {
+  padding-bottom: 6px;
+}
+
+@media (max-width: 700px) {
+  .map-legend {
+    width: 172px;
+  }
+}
+
+.ml-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 650;
+}
+
+.ml-head button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 0.7rem;
+  color: var(--series-1);
+  cursor: pointer;
+}
+
+/* One continuous bar, not a row of boxes. */
+.ml-bar {
+  height: 9px;
+  margin-top: 5px;
+  border-radius: 2px;
+}
+
+.ml-ticks {
+  position: relative;
+  height: 14px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ml-ticks span {
+  position: absolute;
+  top: 1px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 0.64rem;
+}
+
+.ml-note {
+  margin-top: 3px;
+  color: var(--text-secondary);
+}
+
+/*
+ * Names stay readable under the weather colours. On the light maps (Streets,
+ * Topographic) the names are printed into the map tiles, so a colour layer on
+ * top hides them; MULTIPLY blending instead tints the map, and dark lettering
+ * and lines stay dark. The satellite photo is dark, where multiply would turn
+ * every colour muddy, so there the weather is plain see-through and Esri's
+ * label layer is drawn above it instead.
+ */
+.map-shell.wx-blend .leaflet-weather-pane {
+  mix-blend-mode: multiply;
 }
 
 .search-wrap {
@@ -2083,6 +2331,48 @@ tbody tr:last-child td {
   height: 260px;
 }
 
+/*
+ * Forecast by day: two quantities, two scales, so two charts, side by side on
+ * a wide screen and stacked below 900 px.
+ */
+.fc-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+}
+
+.fc-col {
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .fc-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+
+.chart-fc-temp,
+.chart-fc-rain {
+  width: 100%;
+  height: 250px;
+}
+
+/* Each forecast chart's own title row: name, unit, and its download buttons. */
+.fc-chart-head {
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.fc-chart-head + .chart-fc-temp,
+.fc-chart-head + .chart-fc-rain {
+  margin-bottom: 10px;
+}
+
+.fc-chart-title {
+  font-size: 0.95rem;
+}
+
 /* ---------- phones ---------- */
 
 @media (max-width: 700px) {
@@ -2092,6 +2382,14 @@ tbody tr:last-child td {
 
   .chart-trend {
     height: 190px;
+  }
+
+  .chart-fc-temp {
+    height: 200px;
+  }
+
+  .chart-fc-rain {
+    height: 150px;
   }
 
   /*

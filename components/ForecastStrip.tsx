@@ -3,9 +3,12 @@
 import type { UnitSystem } from "@/lib/agro/units";
 import { convert, unitLabel } from "@/lib/agro/units";
 import type { NWSForecast } from "@/lib/sources/nws";
-import type { ExtendedForecastDay } from "@/lib/sources/openmeteo";
+import type { BlendDay } from "@/lib/sources/forecastBlend";
 import type { OutlookResult } from "@/lib/sources/cpc";
 import { formatForecastDay } from "@/lib/format/date";
+import type { DailyRecord } from "@/lib/types";
+import type { ExportContext } from "@/lib/export/context";
+import ForecastCharts from "./ForecastCharts";
 import {
   SkyIcon,
   WetIcon,
@@ -61,7 +64,7 @@ function ConfidenceBar({ level }: { level: "high" | "medium" | "low" }) {
 export interface ForecastPayload {
   tiers: {
     short: { label: string; confidence: string; provider: string; data: NWSForecast | null; error: string | null };
-    extended: { label: string; confidence: string; provider: string; data: ExtendedForecastDay[] | null; error: string | null };
+    extended: { label: string; confidence: string; provider: string; data: BlendDay[] | null; error: string | null };
     outlook: { label: string; confidence: string; provider: string; note?: string; data: OutlookResult[] | null; error: string | null };
   };
 }
@@ -70,6 +73,12 @@ interface Props {
   forecast: ForecastPayload | null;
   loading: boolean;
   units: UnitSystem;
+  /** The selected source's daily record, for the "normal for these dates" lines. */
+  records?: DailyRecord[] | null;
+  /** Display name of the selected source, named beside the normal. */
+  normalSourceName?: string | null;
+  currentYear: number;
+  exportContext?: ExportContext;
 }
 
 /** NWS issues Fahrenheit for US offices; normalise before display. */
@@ -175,25 +184,61 @@ function DayTile({
   );
 }
 
-export default function ForecastStrip({ forecast, loading, units }: Props) {
+export default function ForecastStrip({
+  forecast,
+  loading,
+  units,
+  records = null,
+  normalSourceName = null,
+  currentYear,
+  exportContext,
+}: Props) {
   if (loading) {
     return (
-      <div className="card">
-        <h2>Forecast for next month</h2>
-        <div className="skeleton" style={{ height: 100, marginTop: 12 }} />
-      </div>
+      <>
+        <div className="card">
+          <h2>Forecast by day</h2>
+          <div className="skeleton" style={{ height: 240, marginTop: 12 }} />
+        </div>
+        <div className="card">
+          <h2>Forecast for next month</h2>
+          <div className="skeleton" style={{ height: 100, marginTop: 12 }} />
+        </div>
+      </>
     );
   }
   if (!forecast) return null;
 
   const { short, extended, outlook } = forecast.tiers;
   const dayPeriods = short.data?.periods.filter((p) => p.isDaytime) ?? [];
-  // Open-Meteo days 1-7 duplicate NWS; show only the part NWS cannot cover.
-  const extDays = (extended.data ?? []).slice(7);
+  // The later forecast starts on day 1 too; show only the days after the
+  // National Weather Service's own, so the two strips never overlap. Matched
+  // by date, because NWS sometimes sends six daytime periods and sometimes
+  // seven depending on the hour.
+  const lastNwsDay = dayPeriods.length ? dayPeriods[dayPeriods.length - 1].startTime.slice(0, 10) : "";
+  const extDays = lastNwsDay
+    ? (extended.data ?? []).filter((d) => d.date > lastNwsDay)
+    : (extended.data ?? []).slice(7);
   const tUnit = unitLabel("temp", units);
   const pUnit = unitLabel("precip", units);
 
   return (
+    <>
+    {/*
+      The charts first, for the shape of the coming two weeks; the day tiles
+      below stay as the quick day-by-day read with symbols, and the outlooks
+      after them, as before.
+    */}
+    <ForecastCharts
+      nws={short.data}
+      nwsError={short.error ?? short.data?.dailyError ?? null}
+      extended={extended.data}
+      units={units}
+      records={records}
+      normalSourceName={normalSourceName}
+      currentYear={currentYear}
+      exportContext={exportContext}
+    />
     <div className="card">
       <div className="card-head">
         <h2>Forecast for next month</h2>
@@ -340,5 +385,6 @@ export default function ForecastStrip({ forecast, loading, units }: Props) {
         )}
       </div>
     </div>
+    </>
   );
 }

@@ -162,6 +162,64 @@ if (series.size) {
   }
 }
 
+/*
+ * ESRI MAP KEY (added 2026-12-01). The map's satellite and topographic
+ * backgrounds use an Esri access key, and Esri keys EXPIRE (renew about once a
+ * year). When one lapses the map quietly falls back to USGS, so nothing on the
+ * site would ever say so. Two optional settings make this job say it instead:
+ *
+ *   ESRI_KEY_EXPIRES  repository VARIABLE, the key's expiry date from Esri's
+ *                     dashboard (YYYY-MM-DD). Reminds 30, 21, 14 and 7 days
+ *                     ahead, then daily from 3 days out.
+ *   ESRI_KEY          repository SECRET, the same browser key the site uses.
+ *                     One tile is fetched with it, sent as from the site's own
+ *                     address (the key is locked to it).
+ *
+ * Both are skipped, with a line saying so, when unset.
+ */
+const esriExpires = process.env.ESRI_KEY_EXPIRES?.trim();
+if (esriExpires) {
+  const days = Math.floor((Date.parse(`${esriExpires}T00:00:00Z`) - Date.now()) / 86_400_000);
+  if (!Number.isFinite(days)) {
+    problems.push(`ESRI_KEY_EXPIRES is not a date (YYYY-MM-DD): "${esriExpires}"`);
+  } else {
+    console.log(`\nEsri map key expires ${esriExpires} (${days} days)`);
+    const renew =
+      "make a new key at location.arcgis.com, put it in Vercel as NEXT_PUBLIC_ESRI_KEY, redeploy, " +
+      "and update ESRI_KEY and ESRI_KEY_EXPIRES in GitHub";
+    if (days < 0) {
+      problems.push(
+        `The Esri map key EXPIRED on ${esriExpires}: the satellite and topographic maps have fallen back to USGS. To fix: ${renew}.`
+      );
+    } else if (days <= 3 || [7, 14, 21, 30].includes(days)) {
+      problems.push(`The Esri map key expires on ${esriExpires}, in ${days} days. Before then: ${renew}.`);
+    }
+  }
+} else {
+  console.log("\nEsri map key expiry: not checked (repository variable ESRI_KEY_EXPIRES is not set)");
+}
+const esriKey = process.env.ESRI_KEY?.trim();
+if (esriKey) {
+  try {
+    const res = await fetch(
+      `https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/6/26/14?token=${encodeURIComponent(esriKey)}`,
+      { headers: { Referer: `${SITE}/` }, signal: AbortSignal.timeout(30_000) }
+    );
+    const type = res.headers.get("content-type") ?? "";
+    console.log(`Esri map key: tile ${res.status} ${type}`);
+    if (!res.ok || !type.startsWith("image/")) {
+      problems.push(
+        `Esri refused the map key (HTTP ${res.status}): the satellite and topographic maps are showing the USGS fallback.`
+      );
+    }
+  } catch (e) {
+    // Esri being unreachable from GitHub for a moment is not the site's fault.
+    console.log(`Esri map key: not checked, Esri did not answer (${e instanceof Error ? e.message : e})`);
+  }
+} else {
+  console.log("Esri map key: not checked (secret ESRI_KEY is not set)");
+}
+
 const summaryPath = process.env.GITHUB_STEP_SUMMARY;
 if (problems.length) {
   console.error(`\nTHE WEBSITE IS SHOWING DATA THAT LOOKS WRONG (${SITE}):`);

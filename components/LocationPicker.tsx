@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import type { Place } from "@/lib/types";
 import { TEXAS_CENTER, parseCoords } from "@/lib/geo";
 import type { PickMethod } from "@/lib/analytics/visitor";
+import type { UnitSystem } from "@/lib/agro/units";
 
 /**
  * Leaflet touches `window` at import time, so the map must be client-only.
@@ -40,6 +41,10 @@ interface Props {
    * figure belonging in the season card.
    */
   station?: { id: string; name: string; distanceKm: number } | null;
+  /** Passed to the map, for the weather layer's colour key. */
+  units?: UnitSystem;
+  /** The selected source, named on the map's colour key. */
+  sourceName?: string | null;
 }
 
 interface SearchHit {
@@ -58,6 +63,8 @@ export default function LocationPicker({
   onGddPresetChange,
   gddExtra,
   station = null,
+  units,
+  sourceName = null,
 }: Props) {
   const [mode, setMode] = useState<Mode>("search");
   const [query, setQuery] = useState("");
@@ -370,6 +377,8 @@ export default function LocationPicker({
         center={TEXAS_CENTER}
         onPick={handleMapPick}
         cellSize={cellSize}
+        units={units}
+        sourceName={sourceName}
       />
     </div>
   );

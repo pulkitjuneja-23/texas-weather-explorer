@@ -11,7 +11,10 @@ import type { DailyRecord, FetchOpts, WeatherSource, SourceMeta } from "@/lib/ty
  *      close the ~5-day hole NASA POWER leaves at the present.
  *
  *   3. EXTENDED FORECAST (`fetchExtendedForecast`). NWS stops at 7 days;
- *      Open-Meteo runs to 16.
+ *      Open-Meteo runs to 16. NO LONGER USED by /api/forecast since
+ *      2026-12-01: its default for Texas is a single GFS run, replaced by
+ *      NOAA's blend plus a three-model ensemble (lib/sources/forecastBlend.ts).
+ *      Kept because `ExtendedForecastDay` is still the shared day shape.
  *
  * These are NOT interchangeable. The archive API carries roughly the same
  * multi-day lag as POWER, so it cannot gap-fill; the historical-forecast API

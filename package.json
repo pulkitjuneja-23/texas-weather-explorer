@@ -9,7 +9,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --no-warnings tests/cache-logic-test.mts && node --experimental-strip-types --no-warnings tests/encode-roundtrip-test.mts && node --experimental-strip-types --no-warnings tests/layout-test.mts && node --experimental-strip-types --no-warnings tests/test-coords.mts && node --experimental-strip-types --no-warnings tests/nasapower-rain-test.mts",
+    "test": "node --experimental-strip-types --no-warnings tests/cache-logic-test.mts && node --experimental-strip-types --no-warnings tests/encode-roundtrip-test.mts && node --experimental-strip-types --no-warnings tests/layout-test.mts && node --experimental-strip-types --no-warnings tests/test-coords.mts && node --experimental-strip-types --no-warnings tests/nasapower-rain-test.mts && node --experimental-strip-types --no-warnings tests/nws-daily-test.mts",
     "archive:refresh": "node --experimental-strip-types scripts/ingest-gridmet.mts --r2 --part current",
     "archive:rebuild": "node --experimental-strip-types scripts/ingest-gridmet.mts --r2"
   },
@@ -21,7 +21,7 @@
     "@vercel/analytics": "^2.0.1",
     "fflate": "0.8.3",
     "leaflet": "1.9.4",
-    "next": "16.4.3",
+    "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-leaflet": "5.0.0",

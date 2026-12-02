@@ -1103,6 +1103,10 @@ export default function Page() {
               gddPresets={GDD_PRESETS}
               onGddPresetChange={(k) => setGddPreset(k as keyof typeof GDD_PRESETS)}
               gddExtra={gddCustomControls}
+              units={units}
+              sourceName={
+                history?.source.name ?? sourceList.find((s) => s.id === sourceId)?.name ?? null
+              }
             />
             {/*
               Provenance for this point, under the map: where the pin is on the
@@ -1477,7 +1481,15 @@ export default function Page() {
             )}
 
             {panel === "forecast" && (
-              <ForecastStrip forecast={forecast} loading={fcLoading} units={units} />
+              <ForecastStrip
+                forecast={forecast}
+                loading={fcLoading}
+                units={units}
+                records={history ? records : null}
+                normalSourceName={history?.source.name ?? null}
+                currentYear={currentYear}
+                exportContext={exportContext}
+              />
             )}
 
             {panel === "trend" && (
@@ -1666,8 +1678,10 @@ export default function Page() {
                 </a>
               </li>
               <li>
-                <strong>Forecast, days 8–16.</strong> Zippenfenig, P. (2024). Open-Meteo.com
-                Weather API [Computer software]. Zenodo.{" "}
+                <strong>Forecast, days 8–16.</strong> NOAA National Blend of Models, then the
+                average of the NOAA GEFS, Environment and Climate Change Canada GEPS and ECMWF
+                ensembles, retrieved through Zippenfenig, P. (2024). Open-Meteo.com Weather API
+                [Computer software]. Zenodo.{" "}
                 <a href="https://doi.org/10.5281/zenodo.7970649">
                   https://doi.org/10.5281/zenodo.7970649
                 </a>
@@ -1682,9 +1696,29 @@ export default function Page() {
                 <a href="https://quickstats.nass.usda.gov/">https://quickstats.nass.usda.gov/</a>
               </li>
               <li>
-                <strong>Maps and places.</strong> Map tiles and place search ©{" "}
+                <strong>Maps and places.</strong> Street map and place search ©{" "}
                 <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors,
                 via Nominatim. County boundaries from the U.S. Census Bureau (TIGERweb).
+              </li>
+              <li>
+                <strong>Satellite and topographic maps.</strong> Powered by Esri: World Imagery
+                (Esri, Maxar, Earthstar Geographics, USDA FSA, USGS and the GIS User Community)
+                and Esri basemap styles (Esri, TomTom, Garmin, FAO, NOAA, USGS, © OpenStreetMap
+                contributors and the GIS User Community).{" "}
+                <a href="https://www.esri.com/">https://www.esri.com/</a> When Esri is
+                unavailable: map services and data available from U.S. Geological Survey,
+                National Geospatial Program (The National Map), with satellite photographs from
+                the USDA National Agriculture Imagery Program.{" "}
+                <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">
+                  https://www.usgs.gov/programs/national-geospatial-program/national-map
+                </a>
+              </li>
+              <li>
+                <strong>Weather on the map.</strong> NOAA National Weather Service: observed
+                rainfall from the River Forecast Centers (radar corrected with rain gauges),
+                forecast rainfall from the Weather Prediction Center, and forecast temperatures
+                from the National Digital Forecast Database.{" "}
+                <a href="https://mapservices.weather.noaa.gov/">https://mapservices.weather.noaa.gov/</a>
               </li>
             </ul>
           </section>
