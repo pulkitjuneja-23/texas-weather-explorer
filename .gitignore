@@ -37,6 +37,6 @@ next-env.d.ts
 CLAUDE.md
 .claude/
 
-# Reference material from another project, used to build the forecast charts
-# and map layers here. It describes that project and is never published.
-Rain_temp_layfile/
+# Monthly backup of the visitor log (scripts/export-visitor-log.mts). Private:
+# every row carries a browser's random visitor code. Never commit.
+Visitor_log_monthly/
