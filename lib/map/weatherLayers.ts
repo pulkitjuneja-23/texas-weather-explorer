@@ -125,10 +125,10 @@ export type WeatherLayerKey =
 
 export interface WeatherLayer {
   key: WeatherLayerKey;
-  group: "Rain that fell" | "Rain forecast" | "Temperature forecast";
-  /** Option text in the picker. */
+  group: (typeof WEATHER_GROUPS)[number];
+  /** Option text in the picker (temperature options get their date appended). */
   label: string;
-  /** Legend heading. */
+  /** Legend heading (temperature headings get their date appended). */
   title: string;
   /** "qpe" observed rain, "qpf" forecast rain, "temp" forecast temperature. */
   kind: "qpe" | "qpf" | "temp";
@@ -170,23 +170,33 @@ export const NDFD_SLOTS = [
   { kind: "lo", period: 2, wmsLayer: "2", restLayer: 144 },
 ] as const;
 
+/*
+ * NAMES (user, 2026-12-03). "Precipitation", not "rain": NOAA's own service
+ * descriptions say the estimates come from radar, gauges and satellite as total
+ * precipitation, and that the forecasts give "the amount of liquid that will be
+ * measured when the precipitation is melted" for snow and ice. So both include
+ * snow, sleet and freezing rain, as melted water. The observed group reads
+ * "Precipitation since" with each option finishing the phrase ("3 days ago").
+ * Temperatures run in the order a day happens, low then high, each option with
+ * its date in brackets (added by the picker, from /api/map-times).
+ */
 export const WEATHER_LAYERS: WeatherLayer[] = [
-  { key: "qpe24", group: "Rain that fell", label: "Last 24 hours", title: "Rain, last 24 hours", kind: "qpe", wmsUrl: QPE_WMS, wmsLayer: "233", restUrl: QPE_REST, restLayer: 28, refreshMinutes: 30, credit: NWS_CREDIT },
-  { key: "qpe72", group: "Rain that fell", label: "Last 3 days", title: "Rain, last 3 days", kind: "qpe", wmsUrl: QPE_WMS, wmsLayer: "221", restUrl: QPE_REST, restLayer: 40, refreshMinutes: 30, credit: NWS_CREDIT },
-  { key: "qpe7d", group: "Rain that fell", label: "Last 7 days", title: "Rain, last 7 days", kind: "qpe", wmsUrl: QPE_WMS, wmsLayer: "205", restUrl: QPE_REST, restLayer: 56, refreshMinutes: 60, credit: NWS_CREDIT },
-  { key: "qpe30", group: "Rain that fell", label: "Last 30 days", title: "Rain, last 30 days", kind: "qpe", wmsUrl: QPE_WMS, wmsLayer: "193", restUrl: QPE_REST, restLayer: 68, refreshMinutes: 60, credit: NWS_CREDIT },
-  { key: "qpeytd", group: "Rain that fell", label: "Since January 1", title: "Rain since January 1", kind: "qpe", wmsUrl: QPE_WMS, wmsLayer: "165", restUrl: QPE_REST, restLayer: 96, refreshMinutes: 60, credit: NWS_CREDIT },
-  { key: "qpf1", group: "Rain forecast", label: "Next 24 hours", title: "Rain forecast, next 24 hours", kind: "qpf", wmsUrl: QPF_WMS, wmsLayer: "25", restUrl: QPF_REST, restLayer: 1, refreshMinutes: 60, credit: NWS_CREDIT },
-  { key: "qpf3", group: "Rain forecast", label: "Next 3 days", title: "Rain forecast, next 3 days", kind: "qpf", wmsUrl: QPF_WMS, wmsLayer: "17", restUrl: QPF_REST, restLayer: 9, refreshMinutes: 60, credit: NWS_CREDIT },
-  { key: "qpf7", group: "Rain forecast", label: "Next 7 days", title: "Rain forecast, next 7 days", kind: "qpf", wmsUrl: QPF_WMS, wmsLayer: "15", restUrl: QPF_REST, restLayer: 11, refreshMinutes: 60, credit: NWS_CREDIT },
+  { key: "qpe24", group: "Precipitation since", label: "24 hours ago", title: "Precipitation, last 24 hours", kind: "qpe", wmsUrl: QPE_WMS, wmsLayer: "233", restUrl: QPE_REST, restLayer: 28, refreshMinutes: 30, credit: NWS_CREDIT },
+  { key: "qpe72", group: "Precipitation since", label: "3 days ago", title: "Precipitation, last 3 days", kind: "qpe", wmsUrl: QPE_WMS, wmsLayer: "221", restUrl: QPE_REST, restLayer: 40, refreshMinutes: 30, credit: NWS_CREDIT },
+  { key: "qpe7d", group: "Precipitation since", label: "7 days ago", title: "Precipitation, last 7 days", kind: "qpe", wmsUrl: QPE_WMS, wmsLayer: "205", restUrl: QPE_REST, restLayer: 56, refreshMinutes: 60, credit: NWS_CREDIT },
+  { key: "qpe30", group: "Precipitation since", label: "30 days ago", title: "Precipitation, last 30 days", kind: "qpe", wmsUrl: QPE_WMS, wmsLayer: "193", restUrl: QPE_REST, restLayer: 68, refreshMinutes: 60, credit: NWS_CREDIT },
+  { key: "qpeytd", group: "Precipitation since", label: "January 1", title: "Precipitation since January 1", kind: "qpe", wmsUrl: QPE_WMS, wmsLayer: "165", restUrl: QPE_REST, restLayer: 96, refreshMinutes: 60, credit: NWS_CREDIT },
+  { key: "qpf1", group: "Precipitation forecasted", label: "Next 24 hours", title: "Precipitation forecasted, next 24 hours", kind: "qpf", wmsUrl: QPF_WMS, wmsLayer: "25", restUrl: QPF_REST, restLayer: 1, refreshMinutes: 60, credit: NWS_CREDIT },
+  { key: "qpf3", group: "Precipitation forecasted", label: "Next 3 days", title: "Precipitation forecasted, next 3 days", kind: "qpf", wmsUrl: QPF_WMS, wmsLayer: "17", restUrl: QPF_REST, restLayer: 9, refreshMinutes: 60, credit: NWS_CREDIT },
+  { key: "qpf7", group: "Precipitation forecasted", label: "Next 7 days", title: "Precipitation forecasted, next 7 days", kind: "qpf", wmsUrl: QPF_WMS, wmsLayer: "15", restUrl: QPF_REST, restLayer: 11, refreshMinutes: 60, credit: NWS_CREDIT },
   // Temperature: the colour key is the same ramp for all, read from layer 127.
+  { key: "loTomorrow", group: "Temperature forecast", label: "Low tomorrow", title: "Low tomorrow", kind: "temp", wmsUrl: NDFD_WMS, wmsLayer: "", restUrl: NDFD_REST, restLayer: 127, refreshMinutes: 30, credit: NWS_CREDIT, slot: { kind: "lo", daysAhead: 1 } },
   { key: "hiTomorrow", group: "Temperature forecast", label: "High tomorrow", title: "High tomorrow", kind: "temp", wmsUrl: NDFD_WMS, wmsLayer: "", restUrl: NDFD_REST, restLayer: 127, refreshMinutes: 30, credit: NWS_CREDIT, slot: { kind: "hi", daysAhead: 1 } },
+  { key: "loDayAfter", group: "Temperature forecast", label: "Low day after tomorrow", title: "Low day after tomorrow", kind: "temp", wmsUrl: NDFD_WMS, wmsLayer: "", restUrl: NDFD_REST, restLayer: 127, refreshMinutes: 30, credit: NWS_CREDIT, slot: { kind: "lo", daysAhead: 2 } },
   { key: "hiDayAfter", group: "Temperature forecast", label: "High day after tomorrow", title: "High day after tomorrow", kind: "temp", wmsUrl: NDFD_WMS, wmsLayer: "", restUrl: NDFD_REST, restLayer: 127, refreshMinutes: 30, credit: NWS_CREDIT, slot: { kind: "hi", daysAhead: 2 } },
-  { key: "loTomorrow", group: "Temperature forecast", label: "Low tomorrow morning", title: "Low tomorrow morning", kind: "temp", wmsUrl: NDFD_WMS, wmsLayer: "", restUrl: NDFD_REST, restLayer: 127, refreshMinutes: 30, credit: NWS_CREDIT, slot: { kind: "lo", daysAhead: 1 } },
-  { key: "loDayAfter", group: "Temperature forecast", label: "Low day after tomorrow", title: "Low day after tomorrow (morning)", kind: "temp", wmsUrl: NDFD_WMS, wmsLayer: "", restUrl: NDFD_REST, restLayer: 127, refreshMinutes: 30, credit: NWS_CREDIT, slot: { kind: "lo", daysAhead: 2 } },
 ];
 
-export const WEATHER_GROUPS = ["Rain that fell", "Rain forecast", "Temperature forecast"] as const;
+export const WEATHER_GROUPS = ["Precipitation since", "Precipitation forecasted", "Temperature forecast"] as const;
 
 /**
  * THE SHARED WHOLE-COUNTRY PICTURES (/api/map-image, 2026-12-02).

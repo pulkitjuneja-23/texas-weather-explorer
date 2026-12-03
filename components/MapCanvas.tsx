@@ -430,20 +430,30 @@ function WeatherOverlay({
     const sync = () => {
       const closeUp = map.getZoom() >= SHARP_ZOOM;
       if (!closeUp && sharedState.current === "ready") {
-        // The shared picture covers this view: show it, drop any close-up.
+        // The shared picture covers this view: show it, drop any close-up,
+        // and call off a stand-in that has not been asked for yet.
         seq++;
+        clearTimeout(debounce);
         cancelPending();
         shared.current?.setOpacity(opacityRef.current);
         dropLive();
         return;
       }
+      let wait = live.current ? 200 : 0;
       if (!closeUp && sharedState.current === "loading") {
-        // Bridge the wait for the shared picture with a close-up of the view
-        // (the very first visitor after a renewal may wait for NOAA).
         if (live.current) return;
+        /*
+         * Bridge a SLOW shared picture with a close-up of the view, but give
+         * it 750 ms first. From the CDN it arrives in about 0.2 s, and asking
+         * NOAA for a stand-in regardless cost one NOAA request per layer per
+         * visitor (seen on the live site, 2026-12-03), undoing the point of
+         * sharing. Only a picture still loading after that (the first visitor
+         * after a renewal, or a slow connection) gets a stand-in.
+         */
+        wait = 750;
       }
       clearTimeout(debounce);
-      debounce = setTimeout(() => loadLive(++seq, 0), live.current ? 200 : 0);
+      debounce = setTimeout(() => loadLive(++seq, 0), wait);
     };
     syncRef.current = sync;
 
