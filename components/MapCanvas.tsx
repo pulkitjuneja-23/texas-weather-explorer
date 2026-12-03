@@ -3,7 +3,6 @@
 import {
   MapContainer,
   TileLayer,
-  WMSTileLayer,
   Pane,
   CircleMarker,
   Rectangle,
@@ -13,7 +12,7 @@ import {
   useMapEvents,
   useMap,
 } from "react-leaflet";
-import type { WMSParams } from "leaflet";
+import L from "leaflet";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { LatLon } from "@/lib/types";
 import type { UnitSystem } from "@/lib/agro/units";
@@ -22,6 +21,10 @@ import {
   baseMaps,
   WEATHER_LAYERS,
   WEATHER_GROUPS,
+  NDFD_SLOTS,
+  CONUS_PICTURE,
+  SHARP_ZOOM,
+  pictureUrl,
   type BaseMapKey,
   type TileSpec,
   type WeatherLayerKey,
@@ -273,6 +276,209 @@ function SpecLayer({
   );
 }
 
+/** How far past each edge of the view a close-up picture reaches, as a share of the view. */
+const WX_PAD = 0.25;
+
+/**
+ * A NOAA weather layer, drawn as at most two PICTURES, never a mosaic of tiles.
+ *
+ * It used to be a tiled WMS layer: 20-60 squares per view, each drawn by
+ * NOAA's server on request and fetched about six at a time, so a view filled in
+ * as a patchwork, and a square NOAA failed to draw stayed blank until a zoom
+ * asked for fresh ones (user report, 2026-12-02; Leaflet never retries a tile).
+ *
+ * 1. THE SHARED PICTURE: the whole lower 48 from /api/map-image, one per layer,
+ *    held at the CDN and renewed every 2 or 6 hours (PICTURE_HOURS). After the
+ *    first download every zoom and pan is instant, with nothing more to fetch.
+ * 2. A CLOSE-UP from SHARP_ZOOM in, where the shared picture's ~1.3 km pixels
+ *    would be enlarged into a blur: one picture of just the view (plus WX_PAD)
+ *    straight from NOAA's `export`, asked for after the map stops moving.
+ *
+ * Whichever is showing stays up until its replacement has fully loaded, so the
+ * layer is never blank or half-drawn. If the shared picture cannot be had
+ * (NOAA failed, or a temperature period is mid-rollover), close-ups are used at
+ * every zoom instead. A close-up is retried twice; if all fail, the last good
+ * picture stays.
+ */
+function WeatherOverlay({
+  sharedUrl,
+  restUrl,
+  layerId,
+  bucket,
+  opacity,
+  credit,
+}: {
+  sharedUrl: string | null;
+  restUrl: string;
+  layerId: number;
+  bucket: number;
+  opacity: number;
+  credit: string;
+}) {
+  const map = useMap();
+  const opacityRef = useRef(opacity);
+  opacityRef.current = opacity;
+  const shared = useRef<L.ImageOverlay | null>(null);
+  const live = useRef<L.ImageOverlay | null>(null);
+  const sharedState = useRef<"loading" | "ready" | "failed">(sharedUrl ? "loading" : "failed");
+  // Lets the shared-picture loader ask the close-up logic to re-decide.
+  const syncRef = useRef<() => void>(() => {});
+
+  // --- 1. The shared whole-country picture ---
+  useEffect(() => {
+    sharedState.current = sharedUrl ? "loading" : "failed";
+    if (!sharedUrl) {
+      syncRef.current();
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      const b = CONUS_PICTURE;
+      // Leaflet 1.9 accepts a loaded <img> in place of a URL (ImageOverlay
+      // `_initImage`), so it is not downloaded twice; its typings only admit a
+      // string, hence the cast.
+      shared.current = L.imageOverlay(img as unknown as string, [[b.south, b.west], [b.north, b.east]], {
+        pane: "weather",
+        opacity: 0, // syncRef decides whether it shows
+        interactive: false,
+        attribution: credit,
+      }).addTo(map);
+      sharedState.current = "ready";
+      syncRef.current();
+    };
+    img.onerror = () => {
+      sharedState.current = "failed";
+      syncRef.current();
+    };
+    img.src = sharedUrl;
+    return () => {
+      img.onload = img.onerror = null;
+      img.src = "";
+      shared.current?.remove();
+      shared.current = null;
+    };
+  }, [map, sharedUrl, credit]);
+
+  // --- 2. Close-ups, and which of the two shows ---
+  useEffect(() => {
+    let seq = 0;
+    let debounce: ReturnType<typeof setTimeout> | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let pending: HTMLImageElement | null = null;
+
+    const cancelPending = () => {
+      clearTimeout(retry);
+      if (pending) {
+        pending.onload = pending.onerror = null;
+        pending.src = ""; // stops the download
+        pending = null;
+      }
+    };
+    const dropLive = () => {
+      live.current?.remove();
+      live.current = null;
+    };
+
+    const loadLive = (mine: number, attempt: number) => {
+      if (mine !== seq) return;
+      const bounds = map.getBounds().pad(WX_PAD);
+      const sw = L.CRS.EPSG3857.project(bounds.getSouthWest());
+      const ne = L.CRS.EPSG3857.project(bounds.getNorthEast());
+      const size = map.getSize();
+      // Sharp on high-density screens, but no more than twice the pixels.
+      const scale = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.min(4096, Math.round(size.x * (1 + 2 * WX_PAD) * scale));
+      const h = Math.min(4096, Math.round(size.y * (1 + 2 * WX_PAD) * scale));
+      if (w < 2 || h < 2) return;
+      const params = new URLSearchParams({
+        bbox: [sw.x, sw.y, ne.x, ne.y].map((v) => v.toFixed(0)).join(","),
+        bboxSR: "3857",
+        imageSR: "3857",
+        size: `${w},${h}`,
+        dpi: String(Math.round(96 * scale)),
+        format: "png32",
+        transparent: "true",
+        layers: `show:${layerId}`,
+        f: "image",
+        // Changes once per NOAA update cycle, so a cached close-up is never stale.
+        _t: String(bucket),
+      });
+      cancelPending();
+      const img = new Image();
+      pending = img;
+      img.onload = () => {
+        if (mine !== seq) return;
+        pending = null;
+        const overlay = L.imageOverlay(img as unknown as string, bounds, {
+          pane: "weather",
+          opacity: opacityRef.current,
+          interactive: false,
+          attribution: credit,
+        }).addTo(map);
+        dropLive();
+        live.current = overlay;
+        shared.current?.setOpacity(0);
+      };
+      img.onerror = () => {
+        if (mine !== seq) return;
+        pending = null;
+        if (attempt < 2) retry = setTimeout(() => loadLive(mine, attempt + 1), 1500 * (attempt + 1));
+      };
+      img.src = `${restUrl}/export?${params}`;
+    };
+
+    const sync = () => {
+      const closeUp = map.getZoom() >= SHARP_ZOOM;
+      if (!closeUp && sharedState.current === "ready") {
+        // The shared picture covers this view: show it, drop any close-up.
+        seq++;
+        cancelPending();
+        shared.current?.setOpacity(opacityRef.current);
+        dropLive();
+        return;
+      }
+      if (!closeUp && sharedState.current === "loading") {
+        // Bridge the wait for the shared picture with a close-up of the view
+        // (the very first visitor after a renewal may wait for NOAA).
+        if (live.current) return;
+      }
+      clearTimeout(debounce);
+      debounce = setTimeout(() => loadLive(++seq, 0), live.current ? 200 : 0);
+    };
+    syncRef.current = sync;
+
+    const onMove = () => sync();
+    sync();
+    map.on("moveend", onMove);
+    map.on("resize", onMove);
+    return () => {
+      seq++;
+      clearTimeout(debounce);
+      cancelPending();
+      map.off("moveend", onMove);
+      map.off("resize", onMove);
+      syncRef.current = () => {};
+      // A close-up stays up until a newer picture replaces it (a refresh of
+      // the same layer must not blank it); removed on unmount below.
+    };
+  }, [map, restUrl, layerId, bucket, credit]);
+
+  useEffect(() => {
+    live.current?.setOpacity(opacity);
+    if (!live.current && sharedState.current === "ready") shared.current?.setOpacity(opacity);
+  }, [opacity]);
+
+  useEffect(
+    () => () => {
+      live.current?.remove();
+      live.current = null;
+    },
+    []
+  );
+
+  return null;
+}
+
 export default function MapCanvas({
   lat,
   lon,
@@ -329,15 +535,18 @@ export default function MapCanvas({
   const wxTitle = wx ? (wxDate ? `${wx.title}, ${formatForecastDay(wxDate)}` : wx.title) : "";
   const bucket = useRefreshBucket(wx ? wx.refreshMinutes : null);
 
-  // A new object only when the layer or the update cycle changes: react-leaflet
-  // calls setParams (a full reload of the tiles) whenever this identity changes.
-  const wmsParams = useMemo(
-    () =>
-      wx && wxLayerName
-        ? ({ layers: wxLayerName, format: "image/png", transparent: true, _t: bucket } as WMSParams)
-        : null,
-    [wx, wxLayerName, bucket]
-  );
+  /*
+   * Close-ups come from NOAA's REST "export", which numbers layers differently
+   * from WMS (see weatherLayers.ts). A temperature layer's number depends on
+   * which forecast period is "tomorrow" right now, so it is looked up from the
+   * WMS name /api/map-times chose.
+   */
+  const wxRestLayer: number | null = !wx
+    ? null
+    : wx.slot
+      ? NDFD_SLOTS.find((s) => s.wmsLayer === wxLayerName)?.restLayer ?? null
+      : wx.restLayer;
+  const wxShared = wx ? pictureUrl(wx, times) : null;
 
   const bounds: [[number, number], [number, number]] | null =
     cellSize && cellSize.lat > 0
@@ -400,18 +609,19 @@ export default function MapCanvas({
 
         {/* Weather between the background and the labels, so town names stay readable over it. */}
         <Pane name="weather" style={{ zIndex: 350 }}>
-          {wx && wmsParams && (
-            <WMSTileLayer
-              key={`${wx.key}-${wxLayerName}`}
-              url={wx.wmsUrl}
-              params={wmsParams}
+          {wx && wxRestLayer !== null && (
+            <WeatherOverlay
+              // A new layer (or temperature period) starts from a clean slate.
+              key={`${wx.key}-${wxRestLayer}`}
+              sharedUrl={wxShared}
+              restUrl={wx.restUrl}
+              layerId={wxRestLayer}
+              bucket={bucket}
               // See-through so the map shows under it: more so on the dark
               // satellite photo, where the colours are simply laid on top;
               // the light maps blend them in (multiply, see globals.css).
               opacity={baseDef.light ? 0.75 : 0.55}
-              attribution={wx.credit}
-              maxZoom={18}
-              noWrap
+              credit={wx.credit}
             />
           )}
         </Pane>

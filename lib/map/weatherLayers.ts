@@ -188,6 +188,53 @@ export const WEATHER_LAYERS: WeatherLayer[] = [
 
 export const WEATHER_GROUPS = ["Rain that fell", "Rain forecast", "Temperature forecast"] as const;
 
+/**
+ * THE SHARED WHOLE-COUNTRY PICTURES (/api/map-image, 2026-12-02).
+ *
+ * The weather layers do not depend on who is looking, so each is fetched from
+ * NOAA as one picture of the lower 48 and held at Vercel's CDN, shared by every
+ * visitor until it is due for renewal. At 4,096 px wide that is about 1.3 km a
+ * pixel, finer than the data (NOAA's grids are 2.5-4.7 km), so the picture
+ * holds every detail there is; zooming in past SHARP_ZOOM, the map asks NOAA
+ * for a picture of just the view instead, so close up stays crisp.
+ *
+ * The extent is in degrees. The picture is drawn in Web Mercator, so placing
+ * it between these corners lines it up exactly.
+ */
+export const CONUS_PICTURE = { west: -125.5, south: 23.5, east: -65.5, north: 50.0 } as const;
+
+/**
+ * Picture width in pixels, by kind. The rain FORECAST is half width because
+ * NOAA draws it from shapes rather than a grid, and that is slow at full size:
+ * 3.5-17 s at 4,096 px on 2026-12-02, with NOAA's gateway giving up (504) on
+ * some, against 1-1.7 s at 2,048 px. 2,048 px is about 2.6 km a pixel, still
+ * matching the forecast's own detail; close-ups take over from SHARP_ZOOM.
+ * Observed rain and temperature are grids and draw at full size in 1-2 s.
+ */
+export const PICTURE_WIDTH: Record<WeatherLayer["kind"], number> = { qpe: 4096, qpf: 2048, temp: 4096 };
+
+/**
+ * How long a shared picture is used before NOAA is asked again (user,
+ * 2026-12-02): observed rain every 2 hours, the forecasts every 6. Renewal
+ * happens on demand: the first visitor after that still gets the previous
+ * picture at once, and the next ones get the new one. Nothing runs while
+ * nobody is looking.
+ */
+export const PICTURE_HOURS: Record<WeatherLayer["kind"], number> = { qpe: 2, qpf: 6, temp: 6 };
+
+/** Zoom from which the map draws a picture of just the view, for sharpness. */
+export const SHARP_ZOOM = 9;
+
+/** The shared picture's address for a layer, or null if it has none yet. */
+export function pictureUrl(layer: WeatherLayer, times: MapTimes | null): string | null {
+  if (!layer.slot) return `/api/map-image?layer=${layer.key}`;
+  const t = times?.layers[layer.key];
+  const slot = t ? NDFD_SLOTS.find((s) => s.wmsLayer === t.wmsLayer) : undefined;
+  // The date goes in the address, so a picture is never kept under a day its
+  // NOAA layer no longer covers (the route checks it before storing).
+  return slot && t ? `/api/map-image?layer=ndfd${slot.restLayer}&valid=${t.date}` : null;
+}
+
 /** One class of a colour key, as /api/map-legend returns it. */
 export interface LegendEntry {
   /** Lower edge of the class (or the sampled degree, on a ramp), in `unit`. */

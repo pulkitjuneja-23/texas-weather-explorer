@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { tooMany } from "@/lib/api/guard";
 import { shared } from "@/lib/api/shared";
-import { NDFD_REST, NDFD_SLOTS, WEATHER_LAYERS, type MapTimes } from "@/lib/map/weatherLayers";
+import { NDFD_SLOTS, WEATHER_LAYERS, type MapTimes } from "@/lib/map/weatherLayers";
+import { CENTRAL, centralDay as dayOf, slotDates } from "@/lib/map/ndfdTimes";
 
 export const runtime = "nodejs";
 
@@ -20,64 +21,16 @@ export const runtime = "nodejs";
  * (e.g. `maxt_conus_20261201T220000Z_20261202T000000Z`).
  *
  * If NOAA cannot be asked, the hour of day decides instead, and the answer
- * says it was estimated.
+ * says it was estimated. The asking itself is `slotDates` in
+ * lib/map/ndfdTimes.ts, shared with /api/map-image.
  */
 
-const CENTRAL = "America/Chicago";
-const dayOf = new Intl.DateTimeFormat("en-CA", {
-  timeZone: CENTRAL,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
 const hourOf = new Intl.DateTimeFormat("en-US", { timeZone: CENTRAL, hour: "numeric", hourCycle: "h23" });
 
 function addDays(iso: string, n: number): string {
   const d = new Date(`${iso}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
-}
-
-/** "20261202T000000Z" -> epoch ms. */
-function parseStamp(s: string): number | null {
-  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(s);
-  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null;
-}
-
-interface Identify {
-  results?: Array<{ layerId?: number; attributes?: Record<string, string> }>;
-}
-
-/** The Central-time date each NDFD slot is valid for, from NOAA's file names. */
-async function slotDates(): Promise<Map<number, string>> {
-  const params = new URLSearchParams({
-    // Central Texas; every slot covers the whole state, so one point answers.
-    geometry: "-97.35,31.06",
-    geometryType: "esriGeometryPoint",
-    sr: "4326",
-    layers: `all:${NDFD_SLOTS.map((s) => s.restLayer).join(",")}`,
-    tolerance: "1",
-    mapExtent: "-98,30,-96,32",
-    imageDisplay: "400,400,96",
-    returnGeometry: "false",
-    f: "json",
-  });
-  const res = await fetch(`${NDFD_REST}/identify?${params}`, {
-    signal: AbortSignal.timeout(20_000),
-    cache: "no-store",
-  });
-  if (!res.ok) throw new Error(`NOAA identify returned ${res.status}`);
-  const json = (await res.json()) as Identify;
-  const out = new Map<number, string>();
-  for (const r of json.results ?? []) {
-    const name = r.attributes?.name ?? "";
-    const end = parseStamp(name.split("_").pop() ?? "");
-    if (r.layerId === undefined || end === null) continue;
-    // The last minute of the period: a high ending 6 PM is that day's, a low
-    // ending 6 AM is that morning's.
-    out.set(r.layerId, dayOf.format(new Date(end - 60_000)));
-  }
-  return out;
 }
 
 export async function GET(req: Request) {
