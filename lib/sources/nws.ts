@@ -126,7 +126,10 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(url, {
     signal,
     headers: { "User-Agent": UA, Accept: "application/geo+json" },
-    next: { revalidate: 60 * 30 },
+    // Asked fresh, not from Next's saved-copy cache: the same cache froze the
+    // days 9-16 forecast at the default field for two weeks (see getJson in
+    // forecastBlend.ts). /api/forecast is shared at the CDN for an hour.
+    cache: "no-store",
   });
   if (!res.ok) {
     throw new Error(`NWS ${url} returned ${res.status} ${res.statusText}`);
@@ -296,7 +299,19 @@ export async function fetchNWSForecast(
   let dailyError: string | null = null;
   let gridUpdated: string | null = null;
   if (grid.status === "fulfilled") {
-    daily = gridToDaily(grid.value, timeZone);
+    /*
+     * Days before today are dropped. The grid can open with intervals that
+     * began yesterday in the point's own time zone (seen west of Central,
+     * including El Paso): a first "day" holding a few hours of yesterday and
+     * no high, labelled "rest of today".
+     */
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    daily = gridToDaily(grid.value, timeZone).filter((d) => d.date >= today);
     gridUpdated = grid.value.updateTime ?? null;
     if (!daily.length) dailyError = "The forecast grid held no days for this point.";
   } else {

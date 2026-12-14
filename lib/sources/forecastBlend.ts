@@ -64,13 +64,44 @@ export function codeFromCloud(cloudPct: number | null, pop: number | null): numb
   return 3;
 }
 
+/**
+ * Asked fresh every time, never from Next's saved-copy cache.
+ *
+ * This used `next: { revalidate: 3600 }`, meaning "keep a copy, refresh it
+ * hourly". On 2026-12-14 the live site was found serving the copy saved on
+ * 1 December for its default field (its most-visited address), while every
+ * other place refreshed normally: two weeks of days 9-16 silently missing,
+ * because the page rightly drops days that have passed. The cause inside the
+ * cache was never pinned down, so the cache is not used. Nothing is lost: the
+ * whole /api/forecast answer is already shared at the CDN for an hour per
+ * place, so Open-Meteo is still asked at most about once an hour per place.
+ */
 async function getJson(url: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
-  const res = await fetch(url, { signal, next: { revalidate: 60 * 60 } });
+  const res = await fetch(url, { signal, cache: "no-store" });
   if (!res.ok) {
     const body = await res.text().catch(() => "");
     throw new Error(`Open-Meteo returned ${res.status}: ${body.slice(0, 160) || res.statusText}`);
   }
   return (await res.json()) as Record<string, unknown>;
+}
+
+/**
+ * Today's date in the time zone Open-Meteo answered in, since its days are
+ * that zone's days. A forecast never shows a day that has already passed:
+ * with a stale answer, days before today are what give it away.
+ */
+function todayIn(json: Record<string, unknown>): string {
+  const tz = typeof json.timezone === "string" && json.timezone ? json.timezone : "America/Chicago";
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
 }
 
 /** NOAA's National Blend of Models, one row per day it covers. */
@@ -93,8 +124,10 @@ async function fetchNbm(lat: number, lon: number, signal?: AbortSignal): Promise
   const json = await getJson(`${FORECAST}?${params}`, signal);
   const d = (json.daily ?? {}) as Record<string, unknown[]>;
   const time = (d.time ?? []) as string[];
+  const today = todayIn(json);
   const out: BlendDay[] = [];
   time.forEach((date, i) => {
+    if (date < today) return;
     const tmax = num(d.temperature_2m_max?.[i]);
     const tmin = num(d.temperature_2m_min?.[i]);
     if (tmax === null && tmin === null) return; // past the blend's last day
@@ -145,8 +178,10 @@ async function fetchEnsemble(lat: number, lon: number, signal?: AbortSignal): Pr
       (k) => k === `${variable}_${suffix}` || (k.startsWith(`${variable}_member`) && k.endsWith(`_${suffix}`))
     );
 
+  const today = todayIn(json);
   const out: BlendDay[] = [];
   time.forEach((date, i) => {
+    if (date < today) return;
     const perModel: Array<{ name: string; tmax: number; tmin: number; precip: number; wet: number; cloud: number | null }> = [];
     for (const e of ENSEMBLES) {
       const vals = (v: string) =>
@@ -201,7 +236,9 @@ export async function fetchExtendedBlend(lat: number, lon: number, signal?: Abor
       .map((r) => (r.status === "rejected" ? String(r.reason?.message ?? r.reason) : null))
       .filter(Boolean)
       .join("; ");
-    throw new Error(why || "No extended forecast for this point.");
+    // Also reached when every day returned had already passed: better an
+    // honest "unavailable" than a quietly shorter forecast.
+    throw new Error(why || "No current extended forecast for this point.");
   }
   const lastNbm = a.length ? a[a.length - 1].date : "";
   return [...a, ...b.filter((x) => x.date > lastNbm)];

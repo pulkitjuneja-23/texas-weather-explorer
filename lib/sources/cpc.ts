@@ -22,6 +22,46 @@ const UA = "TexasClimateTrends/0.1 (contact via repo issues)";
 
 export type OutlookProduct = "610temp" | "610prcp" | "814temp" | "814prcp" | "wk34temp" | "wk34prcp";
 
+/**
+ * The six outlook files are the same for every place in the country, so each is
+ * kept in this server's memory for 3 hours and shared by every lookup, rather
+ * than in Next's saved-copy cache. That cache froze the days 9-16 forecast at
+ * the default field for two weeks in December 2026 (see getJson in
+ * forecastBlend.ts); a plain timed copy has no such failure. CPC issues the
+ * 6-10 and 8-14 day outlooks daily and weeks 3-4 weekly, so 3 hours is fresh.
+ * If a refresh fails, a copy up to a day old is used rather than nothing.
+ */
+const KMZ_FRESH_MS = 3 * 60 * 60 * 1000;
+const KMZ_USABLE_MS = 24 * 60 * 60 * 1000;
+const kmzKept = new Map<OutlookProduct, { at: number; bytes: Uint8Array }>();
+const kmzLoading = new Map<OutlookProduct, Promise<Uint8Array>>();
+
+async function kmzBytes(product: OutlookProduct): Promise<Uint8Array> {
+  const kept = kmzKept.get(product);
+  if (kept && Date.now() - kept.at < KMZ_FRESH_MS) return kept.bytes;
+  let loading = kmzLoading.get(product);
+  if (!loading) {
+    loading = (async () => {
+      try {
+        const res = await fetch(`${BASE}/${product}_latest.kmz`, {
+          headers: { "User-Agent": UA },
+          cache: "no-store",
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!res.ok) throw new Error(`CPC ${product} returned ${res.status} ${res.statusText}`);
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        kmzKept.set(product, { at: Date.now(), bytes });
+        return bytes;
+      } catch (e) {
+        if (kept && Date.now() - kept.at < KMZ_USABLE_MS) return kept.bytes;
+        throw e;
+      }
+    })().finally(() => kmzLoading.delete(product));
+    kmzLoading.set(product, loading);
+  }
+  return loading;
+}
+
 export type Tercile = "above" | "below" | "near";
 
 export interface OutlookResult {
@@ -161,14 +201,8 @@ export async function fetchOutlook(
   lon: number,
   signal?: AbortSignal
 ): Promise<OutlookResult | null> {
-  const res = await fetch(`${BASE}/${product}_latest.kmz`, {
-    signal,
-    headers: { "User-Agent": UA },
-    next: { revalidate: 60 * 60 * 6 },
-  });
-  if (!res.ok) throw new Error(`CPC ${product} returned ${res.status} ${res.statusText}`);
-
-  const buf = new Uint8Array(await res.arrayBuffer());
+  void signal; // the download is shared between callers, so no one caller may cancel it
+  const buf = await kmzBytes(product);
   // Inflate only the .kml, and only if its declared size is sane (a real one is
   // well under 5 MB), so a damaged or altered download cannot balloon in memory.
   const files = unzipSync(buf, {
