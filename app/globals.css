@@ -595,6 +595,23 @@ button:disabled {
   border-top: 2px solid var(--normal-line);
 }
 
+/* Forecast rain key: three small bars at the faint, middle and solid strengths
+   the rain chart uses for low, middling and high chances of rain. */
+.lg-chance {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+.lg-chance b {
+  display: block;
+  width: 5px;
+  height: 10px;
+  border-radius: 1px 1px 0 0;
+  background: var(--div-cool);
+}
+
 .lg-trend {
   border-top: 2px dashed var(--text-primary);
 }

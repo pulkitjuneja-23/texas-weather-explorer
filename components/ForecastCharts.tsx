@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import {
   ComposedChart,
   Bar,
+  Cell,
   Line,
   XAxis,
   YAxis,
@@ -89,6 +90,47 @@ interface Row {
 const DAYS = 16;
 
 /** The normal for one calendar date, or null outside the record. */
+/**
+ * How sure the forecast is that it will rain, as a bar's strength and in words.
+ *
+ * User, 2026-12-14: days with under a 20% chance looked like a lot of rain was
+ * coming. So each rain bar is shaded by its chance of rain, in steps that
+ * follow the National Weather Service's own wording (chance rounded to the
+ * nearest 10%): 20% "slight chance", 30-50% "chance", 60-70% "likely", and 80%
+ * and up the plain forecast of rain. Steps rather than a smooth fade, because
+ * five strengths can be told apart by eye and a continuous one cannot. A bar
+ * never fades out entirely: a low chance is still a forecast amount.
+ */
+export function chanceStep(pop: number | null): { opacity: number; words: string | null } {
+  if (pop === null || !Number.isFinite(pop)) return { opacity: 1, words: null };
+  const p = Math.round(pop / 10) * 10;
+  if (p <= 10) return { opacity: 0.2, words: "Unlikely" };
+  if (p === 20) return { opacity: 0.35, words: "Slight chance" };
+  if (p <= 50) return { opacity: 0.55, words: "Chance" };
+  if (p <= 70) return { opacity: 0.8, words: "Likely" };
+  return { opacity: 1, words: "Very likely" };
+}
+
+/** The rain axis never tops out below this, so a light day looks light. */
+const RAIN_AXIS_MIN = { imperial: 0.5, metric: 10 } as const;
+
+/**
+ * Even rain-axis ticks from 0 up past the wettest day (and RAIN_AXIS_MIN): at
+ * most 5 steps, each a round number. Left to Recharts with a fixed top of 0.5,
+ * the ticks fell at 0.125 and 0.375 and were printed as "0.1" and "0.3",
+ * labelling a line with a value it was not at.
+ */
+function rainTicks(wettest: number, units: UnitSystem): { top: number; ticks: number[]; dp: number } {
+  const steps = units === "imperial" ? [0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10] : [2, 2.5, 5, 10, 20, 25, 50, 100, 250];
+  const need = Math.max(wettest, RAIN_AXIS_MIN[units]);
+  const step = steps.find((s) => need / s <= 5) ?? steps[steps.length - 1];
+  const top = Math.ceil(need / step - 1e-9) * step;
+  const ticks: number[] = [];
+  for (let v = 0; v <= top + 1e-9; v += step) ticks.push(Math.round(v * 1000) / 1000);
+  const dp = Number.isInteger(step) ? 0 : Number.isInteger(step * 10) ? 1 : 2;
+  return { top, ticks, dp };
+}
+
 function statAt(stats: DayStat[] | null, date: string): number | null {
   if (!stats) return null;
   const i = KEY_INDEX.get(date.slice(5));
@@ -186,6 +228,10 @@ export default function ForecastCharts({
    */
   const nwsThrough = nwsRows.length ? nwsRows[nwsRows.length - 1].label : "";
   const nbmThrough = nbmRows.length ? nbmRows[nbmRows.length - 1].label : "";
+  const rainAxis = useMemo(
+    () => rainTicks(Math.max(0, ...rows.map((r) => r.rain ?? 0)), units),
+    [rows, units]
+  );
 
   /**
    * The rain headline: what the National Weather Service expects over its
@@ -336,7 +382,7 @@ export default function ForecastCharts({
             ? `, normal ${week.normal.toFixed(pDp)} ${pUnit}`
             : ""),
         footer: footer(),
-        legend: [{ label: "Rain", varName: "--div-cool", kind: "band" as const }],
+        legend: [{ label: "Rain (lighter bars: lower chance of rain)", varName: "--div-cool", kind: "band" as const }],
       },
       filename: `${slug(exportContext?.placeName ?? "texas", "forecast rain", today())}.png`,
     };
@@ -590,11 +636,18 @@ export default function ForecastCharts({
               axisLine={false}
               tickLine={false}
               width={40}
-              domain={[0, "auto"]}
+              // Never shorter than half an inch (10 mm): stretched to the
+              // wettest day, a dry fortnight made 0.1 in fill the chart.
+              domain={[0, rainAxis.top]}
+              ticks={rainAxis.ticks}
               allowDecimals
-              tickFormatter={(v: number) => v.toFixed(units === "imperial" ? 1 : 0)}
+              tickFormatter={(v: number) => v.toFixed(rainAxis.dp)}
             />
-            <Bar dataKey="rain" fill="var(--div-cool)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
+            <Bar dataKey="rain" fill="var(--div-cool)" radius={[3, 3, 0, 0]} isAnimationActive={false}>
+              {rows.map((r) => (
+                <Cell key={r.date} fillOpacity={chanceStep(r.pop).opacity} />
+              ))}
+            </Bar>
             <Tooltip
               cursor={{ fill: "color-mix(in srgb, var(--text-muted) 12%, transparent)" }}
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -616,8 +669,8 @@ export default function ForecastCharts({
                       <div className="tt-row">
                         <span className="lbl">Chance of rain</span>
                         <span className="val">
-                          {r.source === "nws" ? "up to " : ""}
-                          {r.pop.toFixed(0)}%
+                          {chanceStep(r.pop).words} ({r.source === "nws" ? "up to " : ""}
+                          {r.pop.toFixed(0)}%)
                         </span>
                       </div>
                     )}
@@ -649,6 +702,14 @@ export default function ForecastCharts({
             {normalLabel}
           </span>
         )}
+        <span className="small muted">
+          <i className="lg-chance" aria-hidden="true">
+            <b style={{ opacity: 0.2 }} />
+            <b style={{ opacity: 0.55 }} />
+            <b style={{ opacity: 1 }} />
+          </i>
+          Lighter rain bars: lower chance of rain
+        </span>
       </div>
 
       <p className="small muted" style={{ marginTop: 8 }}>
